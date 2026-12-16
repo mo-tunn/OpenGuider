@@ -120,11 +120,12 @@ class BrowserBridge {
 
     const init = {
       method,
+      headers: { 'X-Session-Token': this._sidecar.token || '' },
       signal: AbortSignal.timeout(timeoutMs),
     };
 
     if (body !== null && body !== undefined) {
-      init.headers = { 'Content-Type': 'application/json' };
+      init.headers['Content-Type'] = 'application/json';
       init.body    = JSON.stringify(body);
     }
 

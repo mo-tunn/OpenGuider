@@ -27,7 +27,11 @@ from typing import Any, Optional
 
 import uvicorn
 from dotenv import load_dotenv
-from fastapi import FastAPI
+import hmac
+
+from fastapi import FastAPI, Request
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from json_repair import patch_browser_use_agent_output_validation
@@ -51,6 +55,41 @@ logger = logging.getLogger("openguider.agent_server")
 
 # ── FastAPI app ───────────────────────────────────────────────────────────────
 app = FastAPI(title="OpenGuider Browser Agent", version="1.0.0")
+
+# ── Localhost authentication ──────────────────────────────────────────────────
+# The Electron main process generates a random per-session token and passes it
+# via OPENGUIDER_SESSION_TOKEN. Every endpoint except /health requires it.
+_SESSION_TOKEN = os.environ.get("OPENGUIDER_SESSION_TOKEN", "")
+_PUBLIC_PATHS = {"/health"}
+
+
+def _extract_token(request: Request) -> str:
+    token = request.headers.get("x-session-token", "")
+    if token:
+        return token
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return ""
+
+
+@app.middleware("http")
+async def _require_session_token(request: Request, call_next):
+    # Browsers always attach Origin to cross-site requests; the Electron main
+    # process (Node fetch) does not. Reject anything that looks browser-originated.
+    if request.headers.get("origin") is not None:
+        return JSONResponse({"detail": "Forbidden"}, status_code=403)
+    if request.url.path in _PUBLIC_PATHS:
+        return await call_next(request)
+    supplied = _extract_token(request)
+    if not _SESSION_TOKEN or not hmac.compare_digest(supplied.encode(), _SESSION_TOKEN.encode()):
+        return JSONResponse({"detail": "Unauthorized"}, status_code=401)
+    return await call_next(request)
+
+
+# No origins are allowed: no CORS headers are emitted, so arbitrary web pages
+# cannot read responses or pass a preflight for the custom auth header.
+app.add_middleware(CORSMiddleware, allow_origins=[], allow_credentials=False)
 
 # ── Global agent state ────────────────────────────────────────────────────────
 _current_agent = None
@@ -685,6 +724,9 @@ async def screenshot():
 # ── Entry point ───────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
+    if not _SESSION_TOKEN:
+        logger.error("OPENGUIDER_SESSION_TOKEN is not set; refusing to start")
+        sys.exit(1)
     port = int(os.environ.get("PORT", "8765"))
     logger.info("Starting agent_server on 127.0.0.1:%d", port)
 

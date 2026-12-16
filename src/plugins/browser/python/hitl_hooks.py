@@ -28,7 +28,10 @@ class HITLHooks:
 
     def __init__(self, callback_url: str) -> None:
         self._callback_url = callback_url
-        self._client = httpx.AsyncClient(timeout=CALLBACK_TIMEOUT)
+        self._client = httpx.AsyncClient(
+            timeout=CALLBACK_TIMEOUT,
+            headers={"X-Session-Token": os.environ.get("OPENGUIDER_SESSION_TOKEN", "")},
+        )
         self._active_step_number = 0
         self._step_descriptions: dict[int, str] = {}
 

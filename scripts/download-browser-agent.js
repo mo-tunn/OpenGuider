@@ -16,11 +16,11 @@
 'use strict';
 
 const https     = require('https');
-const http      = require('http');
+const crypto    = require('crypto');
 const fs        = require('fs');
 const path      = require('path');
 const os        = require('os');
-const { execSync, spawn } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 
 // ── Config ────────────────────────────────────────────────────────────────────
 const PYTHON_VERSION = '3.11.9';
@@ -31,16 +31,20 @@ const PLATFORM_DOWNLOADS = {
   win32: {
     url: `${PYTHON_STANDALONE_BASE}/cpython-${PYTHON_VERSION}+20240415-x86_64-pc-windows-msvc-install_only.tar.gz`,
     pythonExe: path.join('python', 'python.exe'),
+    sha256: '368474c69f476e7de4adaf50b61d9fcf6ec8b4db88cc43c5f71c860b3cd29c69',
   },
   darwin: {
     url: `${PYTHON_STANDALONE_BASE}/cpython-${PYTHON_VERSION}+20240415-aarch64-apple-darwin-install_only.tar.gz`,
     pythonExe: path.join('python', 'bin', 'python3'),
+    sha256: '7af7058f7c268b4d87ed7e08c2c7844ef8460863b3e679db3afdce8bb1eedfae',
     // Also try x86_64 as fallback for Intel Macs
     urlFallback: `${PYTHON_STANDALONE_BASE}/cpython-${PYTHON_VERSION}+20240415-x86_64-apple-darwin-install_only.tar.gz`,
+    urlFallbackSha256: '9afd734f63a23783cf0257bef25c9231ffc80e7747486dc54cf72f325213fd15',
   },
   linux: {
     url: `${PYTHON_STANDALONE_BASE}/cpython-${PYTHON_VERSION}+20240415-x86_64-unknown-linux-gnu-install_only.tar.gz`,
     pythonExe: path.join('python', 'bin', 'python3'),
+    sha256: '78b1c16a9fd032997ba92a60f46a64f795cd18ff335659dfdf6096df277b24d5',
   },
 };
 
@@ -54,18 +58,45 @@ function progress(step, percent) {
   emit('progress', { step, percent });
 }
 
+const ALLOWED_HOSTS = new Set([
+  'github.com',
+  'objects.githubusercontent.com',
+  'release-assets.githubusercontent.com', // GitHub's current release-asset redirect host
+]);
+const MAX_REDIRECTS = 5;
+
+function assertTrustedUrl(u) {
+  let parsed;
+  try { parsed = new URL(u); } catch (_) { throw new Error(`Invalid download URL: ${u}`); }
+  if (parsed.protocol !== 'https:') {
+    throw new Error(`Refusing non-HTTPS download URL: ${u}`);
+  }
+  if (!ALLOWED_HOSTS.has(parsed.hostname)) {
+    throw new Error(`Refusing download from untrusted host: ${parsed.hostname}`);
+  }
+  return parsed.toString();
+}
+
 function downloadFile(url, destPath) {
   return new Promise((resolve, reject) => {
     const file = fs.createWriteStream(destPath);
-    const get = (u) => {
-      const mod = u.startsWith('https') ? https : http;
-      mod.get(u, (res) => {
+    const fail = (err) => { file.destroy(); reject(err); };
+    const get = (u, depth = 0) => {
+      let safeUrl;
+      try {
+        if (depth > MAX_REDIRECTS) throw new Error('Too many redirects');
+        safeUrl = assertTrustedUrl(u);
+      } catch (err) { fail(err); return; }
+      https.get(safeUrl, (res) => {
         if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
-          get(res.headers.location); // follow redirect
+          res.resume();
+          // Resolve relative redirects, then re-validate protocol and host.
+          get(new URL(res.headers.location, safeUrl).toString(), depth + 1);
           return;
         }
         if (res.statusCode !== 200) {
-          reject(new Error(`Download failed: HTTP ${res.statusCode} for ${u}`));
+          res.resume();
+          fail(new Error(`Download failed: HTTP ${res.statusCode} for ${safeUrl}`));
           return;
         }
         const total = parseInt(res.headers['content-length'] || '0', 10);
@@ -78,12 +109,34 @@ function downloadFile(url, destPath) {
           }
         });
         res.pipe(file);
-        res.on('end',   () => { file.close(); resolve(); });
-        res.on('error', reject);
-      }).on('error', reject);
+        // Resolve only after the file is fully flushed to disk (needed for hashing).
+        file.on('close', resolve);
+        res.on('error', fail);
+      }).on('error', fail);
     };
     get(url);
   });
+}
+
+function sha256File(filePath) {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    fs.createReadStream(filePath)
+      .on('data', (c) => hash.update(c))
+      .on('end', () => resolve(hash.digest('hex')))
+      .on('error', reject);
+  });
+}
+
+// Downloads `url` and verifies it against `expectedSha256`. On mismatch the file
+// is deleted and an error is thrown, so nothing unverified is ever extracted.
+async function downloadVerified(url, destPath, expectedSha256) {
+  await downloadFile(url, destPath);
+  const actual = await sha256File(destPath);
+  if (actual.toLowerCase() !== String(expectedSha256).toLowerCase()) {
+    try { fs.unlinkSync(destPath); } catch (_) {}
+    throw new Error(`SHA-256 mismatch for ${url}: expected ${expectedSha256}, got ${actual}`);
+  }
 }
 
 function runCmd(cmd, args, cwd, logLabel) {
@@ -123,25 +176,23 @@ async function main() {
   progress('Downloading Python runtime…', 0);
   const archivePath = path.join(targetDir, 'python.tar.gz');
   try {
-    await downloadFile(config.url, archivePath);
+    await downloadVerified(config.url, archivePath, config.sha256);
   } catch (err) {
-    if (config.urlFallback) {
+    // A hash mismatch is a hard stop; only network-level failures fall back.
+    if (config.urlFallback && !/SHA-256 mismatch/.test(err.message)) {
       progress('Trying fallback runtime URL…', 5);
-      await downloadFile(config.urlFallback, archivePath);
+      await downloadVerified(config.urlFallback, archivePath, config.urlFallbackSha256);
     } else {
       throw err;
     }
   }
-  progress('Python runtime downloaded', 40);
+  progress('Python runtime downloaded and verified', 40);
 
   // ── 2. Extract ──────────────────────────────────────────────────────────
   progress('Extracting Python runtime…', 42);
-  if (platform === 'win32') {
-    // tar is available in modern Windows 10+
-    execSync(`tar -xzf "${archivePath}" -C "${targetDir}"`, { stdio: 'ignore' });
-  } else {
-    execSync(`tar -xzf "${archivePath}" -C "${targetDir}"`, { stdio: 'ignore' });
-  }
+  // Argument array, no shell: paths are never interpreted by a shell.
+  // tar is available in modern Windows 10+.
+  execFileSync('tar', ['-xzf', archivePath, '-C', targetDir], { stdio: 'ignore' });
   fs.unlinkSync(archivePath);
   progress('Python runtime extracted', 55);
 

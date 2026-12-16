@@ -5,6 +5,7 @@
  */
 
 const http = require('http');
+const crypto = require('crypto');
 const { OpenGuiderPlugin } = require('../plugin-interface');
 const { Sidecar }          = require('./sidecar');
 const { BrowserBridge }    = require('../../ipc/browser-bridge');
@@ -271,7 +272,24 @@ class BrowserPlugin extends OpenGuiderPlugin {
     this._callbackServer = null;
   }
 
+  _isAuthorizedCallback(req) {
+    const expected = this._sidecar?.token;
+    if (!expected) return false;
+    // Browsers attach Origin to cross-site requests; the Python sidecar does not.
+    if (req.headers['origin'] !== undefined) return false;
+    const supplied = String(req.headers['x-session-token'] || '');
+    const a = Buffer.from(supplied);
+    const b = Buffer.from(expected);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+
   async _handleCallbackRequest(req, res) {
+    if (!this._isAuthorizedCallback(req)) {
+      res.statusCode = 401;
+      res.end('Unauthorized');
+      return;
+    }
+
     if (req.method !== 'POST' || req.url !== '/substep') {
       res.statusCode = 404;
       res.end('Not found');

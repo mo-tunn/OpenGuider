@@ -6,6 +6,7 @@
 
 const { EventEmitter } = require('events');
 const { spawn } = require('child_process');
+const crypto = require('crypto');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -25,6 +26,30 @@ function resolveChildProcessAssetPath(filePath) {
 
   const unpackedPath = filePath.replace(asarSegment, `${path.sep}app.asar.unpacked${path.sep}`);
   return fs.existsSync(unpackedPath) ? unpackedPath : filePath;
+}
+
+// Only these variables are forwarded to the Python sidecar. Everything else in
+// process.env (API keys for other services, tokens, etc.) is deliberately dropped.
+const SIDECAR_ENV_ALLOWLIST = [
+  'PATH', 'PATHEXT', 'SYSTEMROOT', 'SYSTEMDRIVE', 'WINDIR', 'COMSPEC',
+  'TEMP', 'TMP', 'TMPDIR',
+  'HOME', 'USERPROFILE', 'HOMEDRIVE', 'HOMEPATH', 'USERNAME', 'USER',
+  'APPDATA', 'LOCALAPPDATA', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)',
+  'LANG', 'LC_ALL', 'DISPLAY', 'WAYLAND_DISPLAY', 'XAUTHORITY', 'XDG_RUNTIME_DIR',
+  'HTTP_PROXY', 'HTTPS_PROXY', 'NO_PROXY', 'ALL_PROXY',
+  'SSL_CERT_FILE', 'SSL_CERT_DIR', 'REQUESTS_CA_BUNDLE',
+  'PLAYWRIGHT_BROWSERS_PATH',
+];
+
+function buildSidecarEnv(source = process.env) {
+  const allowed = new Set(SIDECAR_ENV_ALLOWLIST);
+  const env = {};
+  for (const [key, value] of Object.entries(source)) {
+    if (value !== undefined && allowed.has(key.toUpperCase())) {
+      env[key] = value;
+    }
+  }
+  return env;
 }
 
 function getDefaultBrowserRuntimeDir() {
@@ -105,8 +130,10 @@ class Sidecar extends EventEmitter {
     this._port    = null;
     this._callbackPort = null;
     this._running = false;
+    this._token = null;
   }
 
+  get token()        { return this._token; }
   get isRunning()    { return this._running; }
   get port()         { return this._port; }
   get callbackPort() { return this._callbackPort; }
@@ -126,6 +153,7 @@ class Sidecar extends EventEmitter {
     const { port, callbackPort } = await this._findPorts();
     this._port         = port;
     this._callbackPort = callbackPort;
+    this._token        = crypto.randomBytes(32).toString('hex');
 
     const runtimeInfo = getInstalledRuntimeInfo();
     const pythonBin  = runtimeInfo?.pythonBin || this._resolvePythonBin();
@@ -135,11 +163,14 @@ class Sidecar extends EventEmitter {
 
     this._proc = spawn(pythonBin, [scriptPath], {
       env: {
-        ...process.env,
+        ...buildSidecarEnv(),
         PORT:          String(port),
         CALLBACK_PORT: String(callbackPort),
         PLAYWRIGHT_BROWSERS_PATH: runtimeInfo?.playwrightBrowsersPath || process.env.PLAYWRIGHT_BROWSERS_PATH || '',
         ...envOverrides,
+        ANONYMIZED_TELEMETRY: 'false',
+        // Set last so callers cannot override it.
+        OPENGUIDER_SESSION_TOKEN: this._token,
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
@@ -211,6 +242,7 @@ class Sidecar extends EventEmitter {
       try {
         await fetch(`http://127.0.0.1:${this._port}/abort`, {
           method: 'POST',
+          headers: { 'X-Session-Token': this._token || '' },
           signal: AbortSignal.timeout(2000),
         });
       } catch (_) {
@@ -343,6 +375,7 @@ class Sidecar extends EventEmitter {
 module.exports = {
   Sidecar,
   SidecarStartupError,
+  buildSidecarEnv,
   getDefaultBrowserRuntimeDir,
   getInstalledRuntimeInfo,
   resolveChildProcessAssetPath,

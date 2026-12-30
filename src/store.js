@@ -45,7 +45,7 @@ const schema = {
   ttsVolume: { type:"number", default:1 },
   ttsEnabled:   { type:"boolean", default:true },
   elevenlabsApiKey:   { type:"string", default:"" },
-  elevenlabsVoiceId:  { type:"string", default:"EXAVITQu4vr4xnSDxMaL" },
+  elevenlabsVoiceId:  { type:"string", default:"OZ0L6eISlOejga3XjDFt" },
   pushToTalkShortcut: { type:"string", default:"Ctrl+Shift+Space" },
   markStepDoneShortcut: { type:"string", default:"Ctrl+Alt+1" },
   requestStepHelpShortcut: { type:"string", default:"Ctrl+Alt+2" },

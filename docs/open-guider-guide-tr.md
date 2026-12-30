@@ -8,8 +8,8 @@ Bu rehber, OpenGuider'i tamamen ucretsiz kredi kombinasyonlariyla gunluk ihtiyac
 - **Model:** `google/gemini-3.1-flash-image-preview` (hizli ve gorsel baglamda verimli)
 - **STT (Speech-to-Text):** Groq `whisper-large-v3-turbo`
 - **TTS (Text-to-Speech):** ElevenLabs
-  - Erkek Voice ID: `pNInz6obpgDQGcFmaJgB`
-  - Kiz Voice ID: `EXAVITQu4vr4xnSDxMaL`
+  - Erkek Voice ID: `6WwXjDDEMyNmFG95zycZ`
+  - Kiz Voice ID: `OZ0L6eISlOejga3XjDFt`
 
 Bu kombinasyonla ucretsiz kredilerle gunluk kullanim senaryolarinin buyuk bolumunu karsilayabilirsiniz. Kredi biterse yeni bir hesap acip devam etmek de pratik bir alternatiftir.
 
@@ -49,8 +49,8 @@ Bu kombinasyonla ucretsiz kredilerle gunluk kullanim senaryolarinin buyuk bolumu
 3. Profil veya API bolumunden API key olusturun.
 4. OpenGuider'da `Settings > Voice > TTS Provider` alanina key'i girin.
 5. Asagidaki voice ID'lerden birini secin:
-   - Erkek: `pNInz6obpgDQGcFmaJgB`
-   - Kiz: `EXAVITQu4vr4xnSDxMaL`
+   - Erkek: `6WwXjDDEMyNmFG95zycZ`
+   - Kiz: `OZ0L6eISlOejga3XjDFt`
 
 ---
 

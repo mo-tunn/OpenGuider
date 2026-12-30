@@ -8,8 +8,8 @@ This guide explains how to set up and use OpenGuider with a fully free-credit or
 - **Model:** `google/gemini-3.1-flash-image-preview` (fast and effective for visual context)
 - **STT (Speech-to-Text):** Groq `whisper-large-v3-turbo`
 - **TTS (Text-to-Speech):** ElevenLabs
-  - Male Voice ID: `pNInz6obpgDQGcFmaJgB`
-  - Female Voice ID: `EXAVITQu4vr4xnSDxMaL`
+  - Male Voice ID: `6WwXjDDEMyNmFG95zycZ`
+  - Female Voice ID: `OZ0L6eISlOejga3XjDFt`
 
 With this stack, free credits are usually enough for most daily usage scenarios. If credits run out, creating a new account can be a practical fallback.
 
@@ -49,8 +49,8 @@ With this stack, free credits are usually enough for most daily usage scenarios.
 3. Generate an API key from profile/API settings.
 4. Paste it into OpenGuider `Settings > Voice > TTS Provider`.
 5. Choose one of these voice IDs:
-   - Male: `pNInz6obpgDQGcFmaJgB`
-   - Female: `EXAVITQu4vr4xnSDxMaL`
+   - Male: `6WwXjDDEMyNmFG95zycZ`
+   - Female: `OZ0L6eISlOejga3XjDFt`
 
 ---
 

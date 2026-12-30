@@ -226,8 +226,8 @@ For spoken responses:
 
 Suggested ElevenLabs voice IDs:
 
-- `pNInz6obpgDQGcFmaJgB` (male)
-- `EXAVITQu4vr4xnSDxMaL` (female)
+- `6WwXjDDEMyNmFG95zycZ` (male)
+- `OZ0L6eISlOejga3XjDFt` (female)
 
 ### Step 4: Validate the Setup
 
